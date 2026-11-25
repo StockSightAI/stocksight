@@ -3023,6 +3023,7 @@ function learnShape(s) {
   review: s.review || {}, daily: s.daily || null, dstreak: s.dstreak || 0, dlast: s.dlast || null,
   stocks: s.stocks || {}, practice: s.practice || { n: 0, right: 0 }, at: s.at || 0,
   freezes: s.freezes || 0, freezeLevel: s.freezeLevel ?? null,
+  calls: s.calls && typeof s.calls === 'object' && !Array.isArray(s.calls) ? s.calls : {},
  };
 }
 function getLearn() { return learnShape(safeParse(learnKey(), {})); }
@@ -3050,13 +3051,16 @@ function mergeLearn(a, b) {
  });
  const stocks = { ...a.stocks };
  Object.entries(b.stocks).forEach(([t, v]) => { const x = stocks[t] || {}; stocks[t] = { read: !!(x.read || v.read), best: Math.max(x.best ?? 0, v.best ?? 0), at: Math.max(x.at || 0, v.at || 0) }; });
+ // League calls: a settled pick wins, otherwise the later one
+ const calls = { ...a.calls };
+ Object.entries(b.calls).forEach(([id, v]) => { const x = calls[id]; if (!x || (v.done && !x.done) || (!x.done && (v.at || 0) > (x.at || 0))) calls[id] = v; });
  const streakFrom = (a.dlast || '') > (b.dlast || '') ? a : (b.dlast || '') > (a.dlast || '') ? b : (a.dstreak >= b.dstreak ? a : b);
  return {
   xp: Math.max(a.xp, b.xp), lessons, tour: [...new Set([...a.tour, ...b.tour])], tourDone: a.tourDone || b.tourDone,
   guides: { ...a.guides, ...b.guides }, review: newer.review, stocks, practice: newer.practice,
   daily: (a.daily?.date || '') >= (b.daily?.date || '') ? a.daily : b.daily,
   dstreak: streakFrom.dstreak, dlast: streakFrom.dlast, at: Math.max(a.at, b.at),
-  freezes: newer.freezes, freezeLevel: newer.freezeLevel ?? a.freezeLevel ?? b.freezeLevel,
+  freezes: newer.freezes, freezeLevel: newer.freezeLevel ?? a.freezeLevel ?? b.freezeLevel, calls,
  };
 }
 function learnLevel(xp) {
@@ -4284,7 +4288,7 @@ function assetStageHTML(c) {
   ? [['Chart', 'price'], ['Forecast', 'predict'], ['Valuation', 'dcf'], ['Stress test', 'stress'], ['Analysts', 'analysts'], ['Earnings', 'earnings'], ['Options', 'opts'], ['News', 'news']]
   : [['Chart', 'price'], ['Forecast', 'predict'], ['Valuation', 'dcf'], ['Stress test', 'stress'], ['Fundamentals', 'fund'], ['Analysts', 'analysts'], ['Earnings', 'earnings'], ['Options', 'opts'], ['News', 'news'], ['Technicals', 'tech']])
    .filter(([, k]) => !(['c', 'i'].includes(c.type) && (k === 'dcf' || k === 'opts')));
- if (shakeFor(c.ticker)) tabs.splice(1, 0, [xp === 'beginner' ? 'What happened' : 'CEO shake-up', 'shake']);
+ if (shakeFor(c.ticker)) tabs.splice(1, 0, ['Huang is back', 'shake']);
  const panel = k => ({
   shake: '<div id="rsShake" class="rs-pane"></div>',
   price: '<div id="tv-chart" class="ss-fill"></div>',
@@ -14165,8 +14169,10 @@ async function renderLeaguesView() {
   <div class="lg-week"><span>This week ends in <b>${timeLeft(d.endsAt)}</b></span><span>Score: XP earned this week</span></div>
   ${d.leagues.length ? `<div class="lg-list">${d.leagues.map(lgCardHTML).join('')}</div>` : lgEmptyHTML()}
   <div class="lg-actions"><button type="button" class="lesson-cta" onclick="openLeagueCreate()">Start a league</button><button type="button" class="dash-btn" onclick="openLeagueJoin()">Join with a code</button></div>
+  ${callSlotHTML()}
   <div class="lg-how"><b>How to earn XP</b><span>Lessons, today's challenge, practice rounds and real-stock lessons in Learn. Today's challenge alone is worth up to 70 XP.</span><button type="button" class="dash-btn" onclick="switchTab('learn')">Go to Learn</button></div>
  </div>`;
+ refreshCalls();
  refreshViewHeadSub();
 }
 async function openLeague(code) {
@@ -14189,6 +14195,7 @@ async function openLeague(code) {
   <div class="lg-head"><div><h2>${escapeHTML(d.name)}</h2><span>${d.members.length} of ${d.max} members · resets in ${timeLeft(d.endsAt)}</span></div>
    <button type="button" class="lesson-cta lg-invite-btn" onclick="lgInvite('${d.code}')">${DASH_ICON('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>')}Invite</button></div>
   ${status ? `<div class="lg-status"><span>${status}</span><button type="button" class="dash-btn" onclick="${dailyDone ? 'startPractice()' : 'startDaily()'}">${dailyDone ? 'Practice for XP' : "Today's challenge"}</button></div>` : ''}
+  ${callSlotHTML()}
   <ol class="lg-board">${d.members.map(m => `<li class="lg-row${m.me ? ' me' : ''}">
    <span class="lg-pos${m.rank <= 3 ? ' p' + m.rank : ''}">${m.rank}</span>
    ${avatarHTML(lgAvatar(m), m.name, 38, m.ring)}
@@ -14205,6 +14212,7 @@ async function openLeague(code) {
    ${d.owner ? `<button type="button" class="dash-btn lg-danger" onclick="lgConfirm('delete','${d.code}','','${jsq(d.name)}')">Delete league</button>` : ''}
   </div>
  </div>`;
+ refreshCalls();
 }
 
 function lgFormModal(title, sub, inputHTML, action, label) {
@@ -15134,15 +15142,17 @@ function bearChatExtra(R) {
 }
 
 /* ════════════════════════════════
- NVIDIA SHAKE-UP (Nov 2026)
- A tab on Nvidia's page while the CEO change is news: what happened, and how much of your money
- is really in Nvidia once index funds are counted. Market facts only; no gossip.
+ NVIDIA: HUANG IS BACK (Nov 2026)
+ A tab on Nvidia's page while the CEO story is news: Huang's exit and return as the market saw it,
+ how much of your money is really in Nvidia once index funds are counted, and how stocks reacted when
+ other CEOs came back. Market facts only; no gossip.
  stocksightai.com/nvidia opens it (vercel.json redirects to /stock/NVDA#shakeup).
 ════════════════════════════════ */
 const SHAKEUP = {
  t: 'NVDA',
  ends: '2027-01-31',          // the tab goes away after this
  before: '2026-11-06',        // last close before the news (the board's statement came Sunday, Nov 8)
+ back: '2026-11-23',          // the board reinstated Huang
 };
 const shakeOn = () => Date.now() < Date.parse(SHAKEUP.ends + 'T00:00:00Z');
 const shakeFor = t => shakeOn() && t === SHAKEUP.t;
@@ -15154,8 +15164,16 @@ async function shakeMove() {
  const i = h ? idxAt(h, toTs(SHAKEUP.before) + 43200) : null;   // daily bars are stamped at the open, so look to the end of the day
  const then = i != null ? h.c[i] : null;
  const now = livePrice(SHAKEUP.t) ?? (h ? h.c[h.c.length - 1] : null);
- const next = i != null && h.c[i + 1] ? h.c[i + 1] / then - 1 : null;   // the first trading day after the news
- return then && now ? { then, now, move: now / then - 1, d1: next } : null;
+ if (!then || !now) return null;
+ const day = iso => { const k = idxAt(h, toTs(iso) + 43200); return k != null && k > 0 && new Date(h.t[k] * 1000).toISOString().slice(0, 10) === iso ? k : null; };
+ let low = null;
+ for (let k = i + 1; k < h.c.length; k++) if (!low || h.c[k] < low.c) low = { c: h.c[k], t: h.t[k] };
+ const b = day(SHAKEUP.back), d20 = day('2026-11-20');
+ return {
+  then, now, move: now / then - 1, low,
+  back: b != null ? { c: h.c[b], before: h.c[b - 1], d1: h.c[b] / h.c[b - 1] - 1 } : null,
+  d20: d20 != null ? h.c[d20] / h.c[d20 - 1] - 1 : null,
+ };
 }
 
 /* ── How much of a holding is Nvidia ──
@@ -15243,7 +15261,7 @@ async function skRun() {
  document.getElementById('skOut').innerHTML = `
   <div class="in-hype ${tone} sk-total">
    <b>About ${usd0(nv)} of your ${usd0(total)} is Nvidia (${pct1(share)})</b>
-   <span>${mv ? `Nvidia is ${sgn0(mv.move)} since the news broke (${fmtPx(mv.then)} on Nov 6, ${fmtPx(mv.now)} now).${lost != null && Math.abs(lost) >= 1 ? ` That has ${lost < 0 ? 'cost' : 'added'} your Nvidia slice about <b>${usd0(Math.abs(lost))}</b>, or ${pct1(Math.abs(lost) / total)} of everything you entered.` : ''}` : "Nvidia's price didn't load, so the dollar change is missing."}</span>
+   <span>${mv ? `Nvidia is ${sgn0(mv.move)} from before the CEO news (${fmtPx(mv.then)} on Nov 6, ${fmtPx(mv.now)} now).${lost != null && Math.abs(lost) >= 1 ? ` That has ${lost < 0 ? 'cost' : 'added'} your Nvidia slice about <b>${usd0(Math.abs(lost))}</b>, or ${pct1(Math.abs(lost) / total)} of everything you entered.` : ''}` : "Nvidia's price didn't load, so the dollar change is missing."}</span>
   </div>
   <div class="in-table-wrap"><table class="in-table">
    <thead><tr><th>Holding</th><th>You have</th><th>Nvidia share</th><th>Your Nvidia</th></tr></thead>
@@ -15259,77 +15277,71 @@ async function skRun() {
 
 /* ── The tab ── */
 function shakeHeadHTML() {
- return inSection('What happened', `
+ return inSection('Jensen Huang is back', `
   <ul class="in-list sk-timeline">
    <li><b>Nov 8</b> Nvidia's board said it opened an independent investigation involving CEO Jensen Huang.</li>
-   <li><b>Nov 12</b> Huang resigned as CEO and left the board. CFO Colette Kress is interim CEO, and Nvidia named its first-ever board chair.</li>
-   <li><b>Nov 17</b> Nvidia reports quarterly earnings, still without a permanent CEO.</li>
+   <li><b>Nov 12</b> Huang resigned. CFO Colette Kress stepped in as interim CEO.</li>
+   <li><b>Nov 17</b> The first earnings report without him: sales of $115.8 billion beat forecasts, and Nvidia expects $130 billion next quarter. The stock still fell the next day.</li>
+   <li><b>Nov 20</b> Reuters reported that the SEC is examining Nvidia's accounting. <span id="skD20">The stock had its worst day of the month.</span></li>
+   <li><b>Nov 23</b> The board unanimously reinstated Huang as CEO. <span id="skD23"></span></li>
   </ul>
-  <div id="skMove"></div>`, 'The market side of the story.');
+  <div id="skMove"></div>
+  ${insightNote("Still open: the board's own investigation continues, and Nvidia says it's cooperating with government inquiries. More news can still move the stock.")}`,
+  "Nvidia's CEO whirlwind, from the market's side.");
+}
+function shakeMoveHTML(mv) {
+ return `<div class="in-grid">
+  <div><span>Before the news (Nov 6)</span><b>${fmtPx(mv.then)}</b></div>
+  ${mv.low ? `<div><span>Lowest close (${skDay(mv.low.t, { month: 'short', day: 'numeric' })})</span><b class="sk-dn">${fmtPx(mv.low.c)}</b><small>${sgn0(mv.low.c / mv.then - 1)} from before the news</small></div>` : ''}
+  ${mv.back ? `<div><span>Huang back (Nov 23 close)</span><b class="sk-up">${fmtPx(mv.back.c)}</b><small>${sgn0(mv.back.d1)} that day</small></div>` : ''}
+  <div><span>Now</span><b class="${mv.move < 0 ? 'sk-dn' : 'sk-up'}">${fmtPx(mv.now)}</b><small>${sgn0(mv.move)} from before the news${mv.back ? `, ${sgn0(mv.now / mv.back.c - 1)} since the return day` : ''}</small></div>
+ </div>`;
 }
 function renderShakeup() {
  const el = document.getElementById('rsShake');
  if (!el) return;
- el.innerHTML = `<div class="in-pane">${shakeHeadHTML()}<div id="skEarn"></div><div id="skRowsWrap">${shakeExposureHTML()}</div><div id="skCeo"></div></div>`;
+ el.innerHTML = `<div class="in-pane">${shakeHeadHTML()}${callSlotHTML()}<div id="skRowsWrap">${shakeExposureHTML()}</div><div id="skCeo"></div><div id="skEarn"></div></div>`;
  shakeMove().then(mv => {
-  const m = document.getElementById('skMove');
-  const c = document.getElementById('skCeo');
-  if (c) c.innerHTML = ceoExitsHTML(mv);
-  if (m && mv) m.innerHTML = `<div class="in-grid">
-   <div><span>Before the news (Nov 6 close)</span><b>${fmtPx(mv.then)}</b></div>
-   <div><span>Now</span><b class="${mv.move < 0 ? 'sk-dn' : 'sk-up'}">${fmtPx(mv.now)}</b><small>${sgn0(mv.move)} since the news</small></div>
-  </div>`;
- }).catch(() => { const c = document.getElementById('skCeo'); if (c) c.innerHTML = ceoExitsHTML(null); });
+  const set = (id, html) => { const x = document.getElementById(id); if (x && html) x.innerHTML = html; };
+  set('skCeo', ceoReturnsHTML(mv));
+  if (!mv) return;
+  set('skMove', shakeMoveHTML(mv));
+  if (mv.d20 != null) set('skD20', `The stock fell <b class="sk-dn">${pct0(Math.abs(mv.d20))}</b> that day.`);
+  if (mv.back) set('skD23', `The stock jumped <b class="sk-up">${pct0(mv.back.d1)}</b> that day.`);
+ }).catch(() => { const c = document.getElementById('skCeo'); if (c) c.innerHTML = ceoReturnsHTML(null); });
  skRun();
  renderShakeEarnings().catch(() => {});
+ refreshCalls();
 }
-/* ── When CEOs left suddenly: how the stock reacted ──
+/* ── When a CEO came back: how the stock reacted ──
  Measured once from Yahoo Finance daily closes (dividend-adjusted), from the last close before the news
  reached the market: next day, 21 trading days (1 month) and 252 (1 year), with the S&P 500 over that year. */
-const CEO_EXITS = [
- { t: 'SBUX', co: 'Starbucks', y: 2024, why: 'perf', d1: 0.245, m1: 0.2825, y1: 0.2382, spxY: 0.2103 },
- { t: 'KSS', co: "Kohl's", y: 2025, why: 'conduct', d1: 0.0761, m1: 0.2134, y1: 1.2687, spxY: 0.2983 },
- { t: 'NKE', co: 'Nike', y: 2024, why: 'perf', d1: 0.0684, m1: 0.024, y1: -0.1047, spxY: 0.1651 },
- { t: 'DIS', co: 'Disney', y: 2022, why: 'perf', d1: 0.063, m1: -0.0521, y1: 0.0289, spxY: 0.1445 },
- { t: 'BA', co: 'Boeing', y: 2019, why: 'crisis', d1: 0.0291, m1: -0.0311, y1: -0.3274, spxY: 0.1471 },
- { t: 'BP', co: 'BP', y: 2023, why: 'conduct', d1: 0.0042, m1: 0.0144, y1: -0.1279, spxY: 0.2541 },
- { t: 'INTC', co: 'Intel', y: 2024, why: 'perf', d1: -0.005, m1: -0.1663, y1: 0.8195, spxY: 0.1355 },
- { t: 'AAPL', co: 'Apple', y: 2011, why: 'health', d1: -0.0065, m1: 0.0748, y1: 0.769, spxY: 0.1906 },
- { t: 'INTC', co: 'Intel', y: 2018, why: 'conduct', d1: -0.0238, m1: -0.029, y1: -0.09, spxY: 0.0662 },
- { t: 'MCD', co: "McDonald's", y: 2019, why: 'conduct', d1: -0.0272, m1: 0.0022, y1: 0.1239, spxY: 0.0793 },
- { t: 'HPQ', co: 'HP', y: 2010, why: 'conduct', d1: -0.0799, m1: -0.1378, y1: -0.2887, spxY: 0.0693 },
- { t: 'UNH', co: 'UnitedHealth', y: 2025, why: 'crisis', d1: -0.1779, m1: -0.18, y1: 0.089, spxY: 0.2738 },
+const CEO_RETURNS = [
+ { t: 'AAPL', co: 'Apple', who: 'Steve Jobs', y: 1997, d1: 0.0204, m1: 0.0552, y1: 0.7762, spxY: 0.1282 },
+ { t: 'SCHW', co: 'Charles Schwab', who: 'Charles Schwab', y: 2004, d1: 0.0663, m1: 0.14, y1: 0.6245, spxY: 0.1092 },
+ { t: 'SBUX', co: 'Starbucks', who: 'Howard Schultz', y: 2008, d1: 0.0805, m1: -0.0125, y1: -0.444, spxY: -0.34 },
+ { t: 'PG', co: 'P&amp;G', who: 'A.G. Lafley', y: 2013, d1: 0.0404, m1: -0.0269, y1: 0.0551, spxY: 0.1515 },
+ { t: 'SBUX', co: 'Starbucks', who: 'Howard Schultz', y: 2022, d1: 0.0516, m1: -0.0265, y1: 0.2369, spxY: -0.0709 },
+ { t: 'DIS', co: 'Disney', who: 'Bob Iger', y: 2022, d1: 0.063, m1: -0.0521, y1: 0.0289, spxY: 0.1445 },
 ];
-const CEO_WHY = { conduct: 'Conduct investigation', perf: 'Board wanted a change', crisis: 'Company in trouble', health: 'Health' };
 const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-let _ceoFilter = 'all';
 
-function ceoExitsHTML(mv) {
- const rows = CEO_EXITS.filter(x => _ceoFilter === 'all' || x.why === _ceoFilter);
- const down = rows.filter(x => x.d1 < 0).length;
- const beat = rows.filter(x => x.y1 > x.spxY).length;
- const nv = mv ? `<tr class="sk-now"><td>Nvidia<small>2026 · ${CEO_WHY.conduct}</small></td><td class="${mv.d1 < 0 ? 'dn' : 'up'}">${sgn0(mv.d1)}</td><td class="${mv.move < 0 ? 'dn' : 'up'}">${sgn0(mv.move)}<sup>so far</sup></td><td>?</td><td>?</td></tr>` : '';
- return inSection('When CEOs left suddenly', `
-  <div class="sk-chips sk-filter" role="group" aria-label="Which exits">
-   ${[['all', 'All 12'], ['conduct', 'Conduct investigations']].map(([k, l]) => `<button type="button" class="chat-chip${_ceoFilter === k ? ' on' : ''}" aria-pressed="${_ceoFilter === k}" onclick="ceoFilter('${k}')">${l}</button>`).join('')}
-  </div>
+function ceoReturnsHTML(mv) {
+ const rows = CEO_RETURNS, up = rows.filter(x => x.d1 > 0).length, beat = rows.filter(x => x.y1 > x.spxY).length;
+ const nv = mv?.back ? `<tr class="sk-now"><td>Nvidia<small>Jensen Huang · 2026</small></td><td class="up">${sgn0(mv.back.d1)}</td><td class="${mv.now < mv.back.before ? 'dn' : 'up'}">${sgn0(mv.now / mv.back.before - 1)}<sup>so far</sup></td><td>?</td><td>?</td></tr>` : '';
+ return inSection('When a CEO came back', `
   <div class="in-table-wrap"><table class="in-table">
    <thead><tr><th>Company</th><th>Next day</th><th>1 month</th><th>1 year</th><th>S&amp;P 500, same year</th></tr></thead>
-   <tbody>${nv}${rows.map(x => `<tr><td>${x.co}<small>${x.y} · ${CEO_WHY[x.why]}</small></td>${[x.d1, x.m1, x.y1].map(v => `<td class="${v < 0 ? 'dn' : 'up'}">${sgn0(v)}</td>`).join('')}<td>${sgn0(x.spxY)}</td></tr>`).join('')}</tbody>
+   <tbody>${nv}${rows.map(x => `<tr><td>${x.co}<small>${x.who} · ${x.y}</small></td>${[x.d1, x.m1, x.y1].map(v => `<td class="${v < 0 ? 'dn' : 'up'}">${sgn0(v)}</td>`).join('')}<td>${sgn0(x.spxY)}</td></tr>`).join('')}</tbody>
   </table></div>
   <div class="in-grid">
-   <div><span>Fell the next day</span><b>${down} of ${rows.length}</b><small>typical move ${sgn0(median(rows.map(x => x.d1)))}</small></div>
+   <div><span>Rose the next day</span><b>${up} of ${rows.length}</b><small>typical jump ${sgn0(median(rows.map(x => x.d1)))}</small></div>
    <div><span>Beat the S&amp;P 500 over the next year</span><b>${beat} of ${rows.length}</b><small>the rest lagged it</small></div>
   </div>
-  <p class="in-p">${_ceoFilter === 'conduct'
-   ? 'When a CEO left over a conduct investigation, the first-day move was usually small, because the business itself hadn\'t changed. The year after depended on how the company was doing anyway: HP and Intel kept struggling, McDonald\'s kept growing.'
-   : 'There\'s no single pattern. Stocks jumped when investors had wanted a new leader (Starbucks, Disney, Nike), and fell hard when the exit came with bad business news (UnitedHealth also pulled its profit forecast that day). A year later, what mattered most was how the business did, not the exit itself.'}</p>
-  ${insightNote('Measured from Yahoo Finance daily closes (dividends included), starting at the last close before each announcement. 1 month = 21 trading days, 1 year = 252. Nvidia\'s "next day" is Nov 9, the first trading day after the board\'s statement. Past reactions don\'t predict this one. Not financial advice.')}`,
-  'How 12 big companies\' stocks reacted when their CEO left suddenly.');
-}
-function ceoFilter(k) {
- _ceoFilter = k;
- shakeMove().then(mv => { const el = document.getElementById('skCeo'); if (el) el.innerHTML = ceoExitsHTML(mv); }).catch(() => {});
+  <p class="in-p">Investors usually cheer a familiar leader coming back: every one of these stocks rose the next day. The year after was a coin flip. Apple and Schwab soared, while Disney and P&amp;G lagged the market.${mv?.back ? ` Nvidia's ${pct0(mv.back.d1)} jump was far bigger than any of them, partly because the stock had just fallen hard.` : ''}</p>
+  <p class="in-p">One big difference: those CEOs came back after years away, usually to turn the company around. Huang was gone for 11 days, and the investigations that led to his exit are still open.</p>
+  ${insightNote('Measured from Yahoo Finance daily closes (dividends included), starting at the last close before each announcement. 1 month = 21 trading days, 1 year = 252. Past reactions don\'t predict this one. Not financial advice.')}`,
+  'How the stock reacted when a former CEO returned.');
 }
 
 /* ── Earnings preview: the next report, what options expect, and how past reports went ──
@@ -15390,17 +15402,17 @@ async function renderShakeEarnings() {
     ${est?.revenue ? `<div><span>Sales forecast</span><b>${fmtBig(est.revenue)}</b><small>for the quarter that ended ${est.endDate ? new Date(est.endDate + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'last month'}</small></div>` : ''}
    </div>
    ${ev && avgAbs ? `<p class="in-p">${ev.movePct > avgAbs * 1.15
-    ? `Options traders are pricing a bigger swing than usual: <b>±${pct1(ev.movePct)}</b>, versus an average move of ${pct1(avgAbs)} after the last ${past.length} reports. The CEO change is likely part of that extra uncertainty.`
+    ? `Options traders are pricing a bigger swing than usual: <b>±${pct1(ev.movePct)}</b>, versus an average move of ${pct1(avgAbs)} after the last ${past.length} reports. The recent leadership news is likely part of that extra uncertainty.`
     : `Options traders are pricing a swing of <b>±${pct1(ev.movePct)}</b>, close to the average move of ${pct1(avgAbs)} after the last ${past.length} reports.`}</p>` : ''}
    <div class="in-scen"><b>What to watch</b>
     <div><span><b>Data center sales.</b> The chips that power AI are most of Nvidia's business. Growth here matters most.</span></div>
     <div><span><b>The forecast for next quarter.</b> Often moves the stock more than the results themselves.</span></div>
-    <div><span><b>Leadership.</b> Anything on the CEO search, and whether big customers and plans are staying put.</span></div>
+    <div><span><b>Leadership.</b> What Huang says about the open investigations, and whether big customers and plans are staying put.</span></div>
     ${F.facts?.grossMargin ? `<div><span><b>Profit margins.</b> Whether Nvidia still keeps about ${Math.round(F.facts.grossMargin * 100)} cents of every sales dollar after the cost of making its chips.</span></div>` : ''}
    </div>
    ${pastHTML ? `<h4 class="sk-h5">How the last ${past.length} reports went</h4>${pastHTML}` : ''}
    ${insightNote('Expected move = the cost of an at-the-money call plus put that expire just after the report, the market\'s own estimate of the swing. It covers a day or two of normal moves too. Forecasts are analyst averages from Yahoo Finance. Not financial advice.')}`,
-   'The first report since the CEO left.');
+   'What to know before Nvidia reports.');
   return;
  }
  // Reported, but the next day's close (or Yahoo's update) isn't in yet
@@ -15409,7 +15421,7 @@ async function renderShakeEarnings() {
   return;
  }
  // After the report: how it went
- el.innerHTML = last ? inSection('Earnings: how it went', `
+ el.innerHTML = last ? inSection(`Earnings: how the ${skDay(last.date, { month: 'short', day: 'numeric' })} report went`, `
   <div class="in-hype ${last.move < 0 ? 'bad' : 'ok'}"><b>${sgn0(last.move)} the day after</b><span>Profit ${last.surprisePct >= 0 ? 'beat' : 'missed'} the forecast by ${Math.abs(last.surprisePct).toFixed(1)}% (${fmtPx(last.actual)} per share vs. ${fmtPx(last.estimate)} expected).</span></div>
   ${pastHTML}${insightNote('From Yahoo Finance. Not financial advice.')}`) : '';
 }
@@ -15431,7 +15443,93 @@ function openShakeup() {
 function shakeBannerHTML() {
  return `<button type="button" class="sk-banner" onclick="openShakeup()">
   <span class="sk-banner-tag">Market news</span>
-  <span class="sk-banner-main"><b>Nvidia's CEO resigned.</b> How much of your money is in Nvidia? Check your index funds.</span>
+  <span class="sk-banner-main"><b>Jensen Huang is back as Nvidia's CEO.</b> See the whole whirlwind, and how much of your money is in Nvidia.</span>
   <span class="sk-banner-go" aria-hidden="true">→</span>
  </button>`;
 }
+
+/* ════════════════════════════════
+ CALL IT: league bonus challenges on real market events
+ Pick up or down before an event; XP for playing, more for being right. No money involved.
+ Picks live in Learn progress (learn.calls), so they sync with the account and count toward league XP.
+════════════════════════════════ */
+const CALLS = [{
+ id: 'nvda-huang-week-2026-12', t: 'NVDA', name: 'Nvidia',
+ q: 'Will Nvidia close higher on Friday, Dec 4 than on Monday, Nov 30?',
+ why: 'It\'s Huang\'s first full week back as CEO, and the SEC review and the board\'s investigation are still open.',
+ lockAt: '2026-11-30T21:00:00Z',   // picks close when the market does on the starting day
+ lockText: '4pm ET Monday, Nov 30', resultText: 'Friday\'s close',
+ base: '2026-11-30', result: '2026-12-04',
+ ends: '2026-12-31', xpPlay: 10, xpRight: 50,
+}];
+const callLive = c => Date.now() < Date.parse(c.ends + 'T00:00:00Z');
+const callLocked = c => Date.now() >= Date.parse(c.lockAt);
+const callMine = c => getLearn().calls[c.id] || null;
+
+// The closes that decide it: null until the result day's close is in
+async function callOutcome(c) {
+ if (Date.now() < Date.parse(c.result + 'T21:30:00Z')) return null;
+ const h = await getHistory(ySym(c.t, 's')).catch(() => null);
+ if (!h) return null;
+ const day = iso => { const i = idxAt(h, toTs(iso) + 43200); return i != null && new Date(h.t[i] * 1000).toISOString().slice(0, 10) === iso ? h.c[i] : null; };
+ const a = day(c.base), b = day(c.result);
+ return a && b ? { move: b / a - 1, up: b > a } : null;
+}
+
+function callPick(id, pick) {
+ const c = CALLS.find(x => x.id === id);
+ if (!c || callLocked(c)) { toast('Picks for this one are closed', 'info', 2200); return; }
+ if (!user) { requireAuth('Leagues'); return; }
+ const s = getLearn(), first = !s.calls[id];
+ s.calls[id] = { pick, at: Date.now() };
+ saveLearn(s);
+ if (first) learnAddXP(c.xpPlay);
+ toast(`Locked in: ${pick === 'up' ? 'higher' : 'lower'}. You can change it until ${c.lockText}.`, 'success', 3200);
+ refreshCalls();
+}
+
+// Pays out once, the first time someone sees a decided call
+async function settleCalls() {
+ for (const c of CALLS) {
+  const mine = callMine(c);
+  if (!mine || mine.done) continue;
+  const o = await callOutcome(c);
+  if (!o) continue;
+  const s = getLearn(), m = s.calls[c.id];
+  if (!m || m.done) continue;
+  m.done = true; m.right = (m.pick === 'up') === o.up; m.move = +o.move.toFixed(4);
+  saveLearn(s);
+  if (m.right) { learnAddXP(c.xpRight); toast(`You called ${c.name} right! +${c.xpRight} XP`, 'success', 4000); }
+ }
+}
+
+function callCardHTML(c, o) {
+ const mine = callMine(c), locked = callLocked(c);
+ const head = `<div class="call-top"><span class="call-tag">Bonus challenge</span><span class="call-xp">+${c.xpPlay} XP to play · +${c.xpRight} if you're right</span></div>
+  <b class="call-q">${c.q}</b><p class="call-why">${c.why}</p>`;
+ if (o) {
+  const wd = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+  const res = `${c.name} closed ${wd(c.result)} <b class="${o.up ? 'sk-up' : 'sk-dn'}">${sgn0(o.move)}</b> from ${wd(c.base)}'s close.`;
+  return `<div class="call-card">${head}<p class="call-res">${res} ${mine ? (mine.right ?? ((mine.pick === 'up') === o.up) ? `You called it: <b>+${c.xpRight} XP</b>.` : `You picked ${mine.pick === 'up' ? 'higher' : 'lower'}. Not this time.`) : 'You didn\'t make a call on this one.'}</p></div>`;
+ }
+ const btn = (p, label) => `<button type="button" class="call-btn${mine?.pick === p ? ' on' : ''}" ${locked ? 'disabled' : ''} onclick="callPick('${c.id}','${p}')">${label}</button>`;
+ return `<div class="call-card">${head}
+  <div class="call-btns">${btn('up', '▲ Higher')}${btn('down', '▼ Lower')}</div>
+  <p class="call-note">${locked
+   ? (mine ? `Locked: you picked <b>${mine.pick === 'up' ? 'higher' : 'lower'}</b>. The result shows after ${c.resultText}.` : `Picks are closed. The result shows after ${c.resultText}.`)
+   : mine ? `You picked <b>${mine.pick === 'up' ? 'higher' : 'lower'}</b>. You can change it until picks close at ${c.lockText}.`
+   : user ? `Picks close at ${c.lockText}, when the market closes.` : `Sign in to play. Picks close at ${c.lockText}.`}</p>
+ </div>`;
+}
+
+// Draw every call slot on screen (shake-up tab, Leagues)
+async function refreshCalls() {
+ const slots = document.querySelectorAll('[data-call-slot]');
+ if (!slots.length) return;
+ const live = CALLS.filter(callLive);
+ const outs = await Promise.all(live.map(c => callOutcome(c).catch(() => null)));
+ if (user) await settleCalls().catch(() => {});
+ const html = live.map((c, i) => callCardHTML(c, outs[i])).join('');
+ document.querySelectorAll('[data-call-slot]').forEach(el => { el.innerHTML = html; });
+}
+const callSlotHTML = () => CALLS.some(callLive) ? '<div class="call-slot" data-call-slot></div>' : '';
