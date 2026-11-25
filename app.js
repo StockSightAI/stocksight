@@ -15340,6 +15340,7 @@ function ceoReturnsHTML(mv) {
   </div>
   <p class="in-p">Investors usually cheer a familiar leader coming back: every one of these stocks rose the next day. The year after was a coin flip. Apple and Schwab soared, while Disney and P&amp;G lagged the market.${mv?.back ? ` Nvidia's ${pct0(mv.back.d1)} jump was far bigger than any of them, partly because the stock had just fallen hard.` : ''}</p>
   <p class="in-p">One big difference: those CEOs came back after years away, usually to turn the company around. Huang was gone for 11 days, and the investigations that led to his exit are still open.</p>
+  <div class="in-actions"><button type="button" class="dash-btn" onclick="openLesson('key-person-risk')">Lesson: key-person risk · 3 min, earns XP</button></div>
   ${insightNote('Measured from Yahoo Finance daily closes (dividends included), starting at the last close before each announcement. 1 month = 21 trading days, 1 year = 252. Past reactions don\'t predict this one. Not financial advice.')}`,
   'How the stock reacted when a former CEO returned.');
 }

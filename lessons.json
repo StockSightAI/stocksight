@@ -8,7 +8,7 @@
   { "id": "markets", "title": "How markets move", "desc": "Cycles, rates, sectors, risk and the news", "icon": "chart",
     "lessons": ["bull-bear", "interest-rates", "sectors", "volatility-beta", "news-hype", "market-hours", "splits-buybacks"] },
   { "id": "mindset", "title": "Think like an investor", "desc": "The habits that matter more than stock picks", "icon": "brain",
-    "lessons": ["time-in-market", "losses-math", "emotions", "asset-allocation", "rebalancing", "scams"] },
+    "lessons": ["time-in-market", "losses-math", "emotions", "key-person-risk", "asset-allocation", "rebalancing", "scams"] },
   { "id": "beyond", "title": "Beyond stocks", "desc": "Bonds, crypto, options, shorts, IPOs and REITs", "icon": "layers",
     "lessons": ["bonds", "crypto", "options", "short-selling", "ipos", "reits"] }
  ],
@@ -393,6 +393,22 @@
     { "q": "Which guardrail helps against emotional decisions?", "a": ["Writing down why you bought", "Checking prices every few minutes", "Following hot tips"], "why": "A written reason is something to check against later." }
    ],
    "cta": { "label": "Practice calmly in Paper Trade", "tab": "pt" }
+  },
+  {
+   "id": "key-person-risk", "title": "Key-person risk: when one leader moves the stock", "mins": 3, "icon": "alert",
+   "cards": [
+    "Key-person risk is the chance that losing one person, usually a founder or CEO, hurts a company. Investors worry most when one leader is tied to the company's vision, its biggest deals and its reputation.",
+    { "t": "predict", "q": "In November 2026, Nvidia's CEO Jensen Huang resigned, then came back 11 days later. From Nov 6 to its lowest close on Nov 20, how much of Nvidia's value disappeared?", "a": ["About $1.5 trillion (a 33% drop)", "About $150 billion (a 3% drop)", "About $15 billion (a 0.3% drop)"], "why": "Nvidia went from about $4.5 trillion to $3.0 trillion. A report that the SEC was examining its accounting added to the fall. When the board reinstated Huang on Nov 23, the stock jumped 31% in one day." },
+    "Companies try to limit this risk with a succession plan: a clear No. 2, a strong team under the CEO, and a board ready to act. When Huang resigned, Nvidia's CFO stepped in as interim CEO right away.",
+    { "t": "sort", "text": "Order these from usually most to least exposed to one leader leaving:", "items": ["A young company built around its founder", "A big company with a famous CEO", "A big company with a deep leadership team", "An index fund holding 500 companies"], "why": "The more a business depends on one person, the more their exit can move it. A fund spreads that risk across hundreds of companies and leaders." },
+    "Your defense is diversification. If Nvidia is about 8% of your S&P 500 fund, a 33% Nvidia drop takes about 2.6% off the fund. If Nvidia is all you own, you take the whole 33%."
+   ],
+   "quiz": [
+    { "q": "What is key-person risk?", "a": ["The chance that losing one leader hurts a company", "The risk that a stock splits", "A fee charged by big brokers"], "why": "It's about how much a company depends on one person." },
+    { "q": "Nvidia is about 8% of an S&P 500 fund. If Nvidia falls 33%, roughly how much does that alone take off the fund?", "a": ["About 2.6%", "About 33%", "Nothing at all"], "why": "8% times 33% is about 2.6%. The other 92% of the fund doesn't depend on Nvidia's CEO." },
+    { "q": "What's one way a company lowers key-person risk?", "a": ["A succession plan with a ready No. 2", "Paying a bigger dividend", "Splitting its stock"], "why": "A ready replacement and a strong team mean one exit doesn't leave the company without a leader." }
+   ],
+   "cta": { "label": "See what happened at Nvidia", "go": "NVDA" }
   },
   {
    "id": "asset-allocation", "title": "Asset allocation: your mix", "mins": 3, "icon": "pie",
