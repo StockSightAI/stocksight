@@ -4,6 +4,7 @@
 // only until the app loads and opens the full stock page; crawlers can read it either way.
 // Also league invites: stocksightai.com/join/ABC123 (rewritten to /api/page?league=...) gets a link preview
 // naming the league, so a shared invite reads as an invite. The app on that address handles the joining.
+// And stocksightai.com/wrapped (rewritten to /api/page?wrapped=1): the year-in-review, with its own preview image.
 import fs from 'node:fs';
 import path from 'node:path';
 import { UA, quoteSummary } from './_yahoo.js';
@@ -71,7 +72,24 @@ async function renderInvite(req, res, code) {
   return res.status(200).send(html);
 }
 
+async function renderWrapped(req, res) {
+  let html = withHead(await siteHtml(req), {
+    title: 'StockSight Wrapped 2026: your year in investing',
+    description: 'Your 2026 on StockSight in one minute: XP, lessons, streaks, practice trades, league wins and your investor type. Free, then share it.',
+    url: `${SITE}/wrapped`,
+  });
+  html = html.replace(/(<meta (?:property="og:image"|name="twitter:image") content=")[^"]*"/g, `$1${SITE}/images/wrapped-og.jpg"`)
+    .replace(/<meta property="og:image:alt" content="[^"]*">/, '<meta property="og:image:alt" content="StockSight Wrapped 2026">');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600');
+  return res.status(200).send(html);
+}
+
 export default async function handler(req, res) {
+  if (req.query?.wrapped) {
+    try { return await renderWrapped(req, res); }
+    catch (e) { console.error('wrapped page:', e); res.setHeader('Location', '/'); return res.status(302).end(); }
+  }
   const t = String(req.query?.t || '').toUpperCase().trim();
   if (req.query?.league) {
     const code = String(req.query.league).toUpperCase().trim();

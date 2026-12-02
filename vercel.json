@@ -85,6 +85,10 @@
     {
       "source": "/terms",
       "destination": "/terms.html"
+    },
+    {
+      "source": "/wrapped",
+      "destination": "/api/page?wrapped=1"
     }
   ],
   "redirects": [

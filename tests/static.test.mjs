@@ -103,6 +103,18 @@ ok(!fdup.length, 'no duplicate function names', fdup);
   ok(appRing && appRing === srvRing, 'ring rules match between app and leagues', { appRing, srvRing });
 }
 
+// StockSight Wrapped: /wrapped reaches its link-preview page, the preview image exists, and the page swaps it in
+{
+  const v = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+  ok(v.rewrites.some(r => r.source === '/wrapped' && r.destination === '/api/page?wrapped=1'), '/wrapped is rewritten to its preview page', v.rewrites);
+  const og = fs.readFileSync(path.join(root, 'images', 'wrapped-og.jpg'));
+  ok(og[0] === 0xff && og[1] === 0xd8 && og.length > 20000, 'Wrapped preview image is a real JPEG', og.length);
+  const page = fs.readFileSync(path.join(root, 'api', 'page.js'), 'utf8');
+  ok(/req\.query\?\.wrapped/.test(page) && page.includes('/images/wrapped-og.jpg'), 'page.js serves the Wrapped preview');
+  const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  ok(/const WRAPPED = \{ year: \d{4}, from: '\d{4}-\d\d-\d\d', to: '\d{4}-\d\d-\d\d' \}/.test(appSrc), 'Wrapped has a year and a date window');
+}
+
 // Installable app: the manifest, its images, the offline service worker and the policy pages app stores link to
 {
   const man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
