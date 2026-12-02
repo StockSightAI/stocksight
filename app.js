@@ -3025,6 +3025,7 @@ function learnShape(s) {
   freezes: s.freezes || 0, freezeLevel: s.freezeLevel ?? null,
   calls: s.calls && typeof s.calls === 'object' && !Array.isArray(s.calls) ? s.calls : {},
   dbest: Math.max(s.dbest || 0, s.dstreak || 0),
+  time: s.time && typeof s.time === 'object' && !Array.isArray(s.time) ? s.time : {},
  };
 }
 function getLearn() { return learnShape(safeParse(learnKey(), {})); }
@@ -3062,6 +3063,7 @@ function mergeLearn(a, b) {
   daily: (a.daily?.date || '') >= (b.daily?.date || '') ? a.daily : b.daily,
   dstreak: streakFrom.dstreak, dlast: streakFrom.dlast, at: Math.max(a.at, b.at),
   freezes: newer.freezes, freezeLevel: newer.freezeLevel ?? a.freezeLevel ?? b.freezeLevel, calls, dbest: Math.max(a.dbest, b.dbest),
+  time: Object.fromEntries([...new Set([...Object.keys(a.time), ...Object.keys(b.time)])].map(y => [y, Math.max(Number(a.time[y]) || 0, Number(b.time[y]) || 0)])),
  };
 }
 function learnLevel(xp) {
@@ -15210,6 +15212,11 @@ async function wrappedData() {
  };
  D.streak = Math.max(L.dbest || 0, L.dstreak || 0);
 
+ // Time with StockSight: days since the account was made, and minutes in the app (counted since Dec 2026)
+ const joined = Date.parse(user.createdAt || '');
+ if (Number.isFinite(joined) && joined <= Date.now()) D.joined = { at: joined, days: Math.max(1, Math.ceil((Date.now() - joined) / 864e5)) };
+ D.mins = appMinutes(WRAPPED.year);
+
  // Paper trading: this year's trades, and the practice account against its $10,000 start
  const pt = getPtPortfolio();
  const log = (pt.trade_log || []).filter(e => String(e.date || '').startsWith(String(WRAPPED.year)));
@@ -15269,6 +15276,17 @@ function wrappedSlides(D) {
   ${D.market.best ? wrIn(`<div class="wr-pair"><div><span>Biggest winner of the big names</span><b>${D.market.best.t} <em>${wrPct(D.market.best.r)}</em></b></div>${D.market.worst ? `<div><span>Toughest year</span><b>${D.market.worst.t} <em class="${D.market.worst.r < 0 ? 'neg' : ''}">${wrPct(D.market.worst.r)}</em></b></div>` : ''}</div>`, 4) : ''}`);
 
  if (!D.guest) {
+  if (D.joined) {
+   const J = D.joined, hrs = Math.round(D.mins / 60);
+   const when = new Date(J.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(new Date(J.at).getFullYear() !== D.year ? { year: 'numeric' } : {}) });
+   add('mint', `
+    ${wrIn('<span class="wr-kick">You and StockSight</span>', 0)}
+    ${wrIn(`<p class="wr-lead">${J.days <= 1 ? 'You joined today. Welcome!' : `You joined on ${when}.`}</p>`, 1)}
+    ${wrIn(`<b class="wr-big">${wrN(J.days)}<small>day${J.days === 1 ? '' : 's'}</small></b>`, 2)}
+    ${wrIn(`<p class="wr-sub">That's <b class="pos">${(J.days * 24).toLocaleString('en-US')} hours</b> with StockSight in your corner.</p>`, 3)}
+    ${D.mins >= 15 ? wrIn(`<div class="wr-pair"><div><span>Time in the app since December</span><b>${hrs >= 1 ? `${wrN(hrs)}<em> hour${hrs === 1 ? '' : 's'}</em>` : `${wrN(D.mins)}<em> minutes</em>`}</b></div></div>`, 4) : ''}`);
+  }
+
   const L = D.learn;
   if (L.xp > 0) add('magenta', `
    ${wrIn('<span class="wr-kick">You leveled up</span>', 0)}
@@ -15318,10 +15336,27 @@ function wrappedSlides(D) {
   add('final', `
    ${wrIn('<span class="wr-kick">Your 2026, wrapped</span>', 0)}
    ${wrIn(wrSummaryHTML(D), 1)}
-   ${wrIn(`<div class="wr-acts">
-     <button type="button" class="wr-btn wr-btn-main" onclick="wrappedShare(this)">Share my Wrapped</button>
-     <button type="button" class="wr-btn" onclick="wrappedGo(0)">Watch again</button>
-    </div>`, 2)}`);
+   ${wrIn(`<div class="wr-acts"><button type="button" class="wr-btn wr-btn-main" onclick="wrappedGo(_wr.slides.length - 1)">Share my Wrapped</button></div>`, 2)}`);
+
+  // Last: share it, as a story or a feed post
+  const canSheet = !!navigator.canShare && !!navigator.share;
+  add('share', `
+   ${wrIn('<span class="wr-kick">Share your Wrapped</span>', 0)}
+   ${wrIn(`<div class="wr-share">
+     <div class="wr-fmt" role="group" aria-label="Image size">
+      <button type="button" class="on" aria-pressed="true" onclick="wrSetFmt('story')">Story <small>9:16</small></button>
+      <button type="button" aria-pressed="false" onclick="wrSetFmt('post')">Post <small>4:5</small></button>
+     </div>
+     <div class="wr-preview"><img id="wrPreview" alt="Your Wrapped image"><span class="wr-preview-load">Making your image…</span></div>
+     ${canSheet ? '<button type="button" class="wr-btn wr-btn-main" onclick="wrShareTo(\'sheet\', this)">Share to Instagram, TikTok and more</button>' : ''}
+     <div class="wr-share-row">
+      <button type="button" class="wr-btn${canSheet ? '' : ' wr-btn-main'}" onclick="wrShareTo('save', this)">Save image</button>
+      <button type="button" class="wr-btn" onclick="wrShareTo('copy', this)">Copy caption</button>
+      <button type="button" class="wr-btn" onclick="wrShareTo('x', this)">Post on X</button>
+      <button type="button" class="wr-btn" onclick="wrShareTo('whatsapp', this)">WhatsApp</button>
+     </div>
+     <button type="button" class="wr-link" onclick="wrappedGo(0)">Watch again</button>
+    </div>`, 1)}`);
  } else {
   add('final', `
    ${wrIn('<span class="wr-kick">Your turn</span>', 0)}
@@ -15341,6 +15376,7 @@ function wrStats(D) {
  if (D.paper) out.push(['Practice account', wrPct(D.paper.ret), `${D.paper.trades} trade${D.paper.trades === 1 ? '' : 's'}`]);
  if (D.stock) out.push([D.stock.wl ? 'Watching' : 'Top stock', D.stock.t, D.stock.r != null ? `${wrPct(D.stock.r)} this year` : '']);
  if (D.leagues) out.push(['League wins', String(D.leagues.wins), `in ${D.leagues.n} league${D.leagues.n === 1 ? '' : 's'}`]);
+ if (D.joined && D.joined.days >= 7) out.push(['On StockSight', `${D.joined.days} days`, `${(D.joined.days * 24).toLocaleString('en-US')} hours`]);
  if (out.length < 4 && D.market) out.push(['S&P 500', wrPct(D.market.spx), `in ${D.year}`]);
  return out.slice(0, 4);
 }
@@ -15378,13 +15414,14 @@ async function openWrapped() {
   <div class="wr-nav"><button type="button" class="wr-prev" aria-label="Previous" onclick="if(event.detail===0)wrappedGo(_wr.i-1)"></button><button type="button" class="wr-next" aria-label="Next" onclick="if(event.detail===0)wrappedGo(_wr.i+1)"></button></div>
  </div>`;
  const stage = el.querySelector('.wr-stage');
- let downAt = 0, held = false;
- stage.addEventListener('pointerdown', e => { if (e.target.closest('.wr-acts, .wr-x')) return; downAt = Date.now(); held = false; setTimeout(() => { if (downAt && Date.now() - downAt >= 280) { held = true; wrPause(true); } }, 300); });
+ let downAt = 0, held = false, downX = 0, downY = 0;
+ const NOTAP = '.wr-acts, .wr-x, .wr-share';
+ stage.addEventListener('pointerdown', e => { if (e.target.closest(NOTAP)) return; downAt = Date.now(); held = false; downX = e.clientX; downY = e.clientY; setTimeout(() => { if (downAt && Date.now() - downAt >= 280) { held = true; wrPause(true); } }, 300); });
  stage.addEventListener('pointerup', e => {
   if (!downAt) return;
   const wasHeld = held; downAt = 0;
   if (wasHeld) { wrPause(false); return; }
-  if (e.target.closest('.wr-acts, .wr-x')) return;
+  if (e.target.closest(NOTAP) || Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;   // a scroll or a button, not a tap
   const r = stage.getBoundingClientRect();
   wrappedGo(_wr.i + (e.clientX - r.left < r.width * 0.3 ? -1 : 1));
  });
@@ -15411,7 +15448,9 @@ function wrappedGo(i) {
  root.querySelectorAll('.wr-bars i').forEach((b, k) => { b.className = k < i ? 'done' : k === i ? 'now' : ''; const f = b.firstChild; f.style.animation = 'none'; void f.offsetWidth; f.style.animation = ''; });
  root.querySelector('.wr-stage').classList.remove('paused');
  wrCountUp(root.querySelectorAll('.wr-s')[i]);
- if (i === W.slides.length - 1) { track('wrapped_complete', { guest: W.D.guest }); try { if (!W.D.guest) launchConfetti(); } catch {} }
+ if (W.slides[i].theme === 'final' && !W.D.guest) { try { launchConfetti(); } catch {} }
+ if (W.slides[i].theme === 'share') wrPreview();
+ if (i === W.slides.length - 1) track('wrapped_complete', { guest: W.D.guest });
  else W.timer = setTimeout(() => wrappedGo(i + 1), WR_SLIDE_MS);
  W.left = WR_SLIDE_MS; W.at = Date.now();
 }
@@ -15447,9 +15486,14 @@ function closeWrapped() {
  setTimeout(() => el.remove(), 260);
 }
 
-/* ── The share image: 1080 x 1920, sized for Instagram and TikTok stories ── */
-async function drawWrappedCard(D) {
- const W = 1080, H = 1920, P = 84;
+/* ── The share image: a 1080 x 1920 story or a 1080 x 1350 feed post ── */
+const WR_FMT = {
+ story: { H: 1920, head: [330, 430], hs: 92, card: [520, 250], tname: 710, tsize: 92, tiles: 830, th: 300, foot: 250, footH: 150 },
+ post: { H: 1350, head: [262, 344], hs: 78, card: [392, 200], tname: 548, tsize: 76, tiles: 630, th: 236, foot: 196, footH: 124 },
+};
+async function drawWrappedCard(D, fmt = 'story') {
+ const F = WR_FMT[fmt] || WR_FMT.story;
+ const W = 1080, H = F.H, P = 84;
  const c = document.createElement('canvas'); c.width = W; c.height = H;
  const x = c.getContext('2d');
  await Promise.all(['500 30px Geist', '600 30px Geist', '700 30px Geist', '800 30px Geist'].map(ft => document.fonts.load(ft).catch(() => {})));
@@ -15457,65 +15501,152 @@ async function drawWrappedCard(D) {
  // Deep violet night with glowing color
  const bg = x.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#0d0820'); bg.addColorStop(0.55, '#1a0f3d'); bg.addColorStop(1, '#090614'); x.fillStyle = bg; x.fillRect(0, 0, W, H);
  const glow = (cx, cy, r, col) => { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); };
- glow(W * 0.9, 260, 760, 'rgba(124,111,247,0.55)'); glow(W * 0.05, 1050, 700, 'rgba(236,72,153,0.32)'); glow(W * 0.7, H - 120, 820, 'rgba(45,212,191,0.28)');
+ glow(W * 0.9, 260, 760, 'rgba(124,111,247,0.55)'); glow(W * 0.05, H * 0.55, 700, 'rgba(236,72,153,0.32)'); glow(W * 0.7, H - 120, 820, 'rgba(45,212,191,0.28)');
  // Giant year behind everything
- x.save(); x.globalAlpha = 0.07; text(String(D.year), W / 2, 760, 800, 470, '#ffffff', 'center'); x.restore();
+ x.save(); x.globalAlpha = 0.07; text(String(D.year), W / 2, F.card[0] + F.card[1] - 10, 800, fmt === 'post' ? 400 : 470, '#ffffff', 'center'); x.restore();
  // Brand
  try { const logo = await loadImg('/stocksight-logo-96.png'); x.save(); box(P, 96, 64, 64, 16); x.clip(); x.drawImage(logo, P, 96, 64, 64); x.restore(); } catch {}
  x.font = '700 40px Geist, system-ui, sans-serif'; x.textAlign = 'left'; x.fillStyle = '#f6f1ff'; x.fillText('Stock', P + 82, 141);
  const sw = x.measureText('Stock').width; x.fillStyle = '#b49cfc'; x.fillText('Sight', P + 82 + sw, 141);
  text(`WRAPPED ${D.year}`, W - P, 141, 700, 30, 'rgba(246,241,255,0.75)', 'right');
  // Headline
- text(D.name ? `${D.name}'s year` : 'My year', P, 330, 800, 92, '#ffffff');
- text('in investing', P, 430, 800, 92, '#ffffff');
+ text(D.name ? `${D.name}'s year` : 'My year', P, F.head[0], 800, F.hs, '#ffffff');
+ text('in investing', P, F.head[1], 800, F.hs, '#ffffff');
  // Investor type card
- const tg = x.createLinearGradient(P, 520, W - P, 760); tg.addColorStop(0, '#7c6ff7'); tg.addColorStop(1, '#ec4899');
- box(P, 520, W - 2 * P, 250, 36); x.fillStyle = tg; x.fill();
- text('MY INVESTOR TYPE', P + 48, 596, 700, 28, 'rgba(255,255,255,0.8)');
- let size = 92; x.font = `800 ${size}px Geist, system-ui, sans-serif`;
- const tname = WR_TYPES[D.type].name; while (x.measureText(tname).width > W - 2 * P - 96 && size > 60) { size -= 4; x.font = `800 ${size}px Geist, system-ui, sans-serif`; }
- text(tname, P + 48, 710, 800, size, '#ffffff');
+ const [cy, ch] = F.card;
+ const tg = x.createLinearGradient(P, cy, W - P, cy + ch); tg.addColorStop(0, '#7c6ff7'); tg.addColorStop(1, '#ec4899');
+ box(P, cy, W - 2 * P, ch, 36); x.fillStyle = tg; x.fill();
+ text('MY INVESTOR TYPE', P + 48, cy + (fmt === 'post' ? 64 : 76), 700, 28, 'rgba(255,255,255,0.8)');
+ let size = F.tsize; x.font = `800 ${size}px Geist, system-ui, sans-serif`;
+ const tname = WR_TYPES[D.type].name; while (x.measureText(tname).width > W - 2 * P - 96 && size > 56) { size -= 4; x.font = `800 ${size}px Geist, system-ui, sans-serif`; }
+ text(tname, P + 48, F.tname, 800, size, '#ffffff');
  // Stat tiles, two by two
- const stats = wrStats(D), tw = (W - 2 * P - 32) / 2, th = 300;
+ const stats = wrStats(D), tw = (W - 2 * P - 32) / 2, th = F.th, big = fmt === 'post' ? 76 : 92;
  stats.forEach(([l, v, s], k) => {
-  const X = P + (k % 2) * (tw + 32), Y = 830 + Math.floor(k / 2) * (th + 32);
+  const X = P + (k % 2) * (tw + 32), Y = F.tiles + Math.floor(k / 2) * (th + 32);
   box(X, Y, tw, th, 32); x.fillStyle = 'rgba(255,255,255,0.07)'; x.fill(); x.strokeStyle = 'rgba(255,255,255,0.14)'; x.lineWidth = 2; x.stroke();
-  text(l.toUpperCase(), X + 36, Y + 72, 700, 26, 'rgba(246,241,255,0.6)');
-  let vs = 92; x.font = `800 ${vs}px Geist, system-ui, sans-serif`; while (x.measureText(v).width > tw - 72 && vs > 48) { vs -= 4; x.font = `800 ${vs}px Geist, system-ui, sans-serif`; }
-  text(v, X + 36, Y + 186, 800, vs, /^−/.test(v) ? '#fb7185' : /^\+/.test(v) ? '#5eead4' : '#ffffff');
-  if (s) { let ss = 28; x.font = `500 ${ss}px Geist, system-ui, sans-serif`; while (x.measureText(s).width > tw - 72 && ss > 20) { ss -= 2; x.font = `500 ${ss}px Geist, system-ui, sans-serif`; } text(s, X + 36, Y + 246, 500, ss, 'rgba(246,241,255,0.7)'); }
+  const u = th / 300;   // the post's tiles are shorter: scale the spacing with them
+  text(l.toUpperCase(), X + 36, Y + 72 * u, 700, 26, 'rgba(246,241,255,0.6)');
+  let vs = big; x.font = `800 ${vs}px Geist, system-ui, sans-serif`; while (x.measureText(v).width > tw - 72 && vs > 44) { vs -= 4; x.font = `800 ${vs}px Geist, system-ui, sans-serif`; }
+  text(v, X + 36, Y + 186 * u, 800, vs, /^−/.test(v) ? '#fb7185' : /^\+/.test(v) ? '#5eead4' : '#ffffff');
+  if (s) { let ss = 28; x.font = `500 ${ss}px Geist, system-ui, sans-serif`; while (x.measureText(s).width > tw - 72 && ss > 20) { ss -= 2; x.font = `500 ${ss}px Geist, system-ui, sans-serif`; } text(s, X + 36, Y + 250 * u, 500, ss, 'rgba(246,241,255,0.7)'); }
  });
- // One more line when there's room: the stock you kept looking up (if it isn't in a tile already)
- const rowsUsed = Math.ceil(stats.length / 2), extraY = 830 + rowsUsed * (th + 32) + 70;
- if (D.stock && !stats.some(([l]) => l === 'Top stock' || l === 'Watching') && extraY < H - 330) {
-  text(D.stock.wl ? 'FIRST ON MY WATCHLIST' : 'MY MOST-SEARCHED STOCK', W / 2, extraY, 700, 26, 'rgba(246,241,255,0.6)', 'center');
-  const line = `${D.stock.t}${D.stock.r != null ? `  ${wrPct(D.stock.r)} this year` : ''}`;
-  text(line, W / 2, extraY + 78, 800, 64, '#ffffff', 'center');
- } else if (extraY < H - 330) {
-  text('Learn investing free. Practice with pretend money.', W / 2, extraY + 20, 600, 34, 'rgba(246,241,255,0.8)', 'center');
-  text('Compete with friends.', W / 2, extraY + 68, 600, 34, 'rgba(246,241,255,0.8)', 'center');
+ // The story has room for one more line: the stock you kept looking up, or what StockSight is
+ if (fmt === 'story') {
+  const rowsUsed = Math.ceil(stats.length / 2), extraY = F.tiles + rowsUsed * (th + 32) + 70;
+  if (D.stock && !stats.some(([l]) => l === 'Top stock' || l === 'Watching') && extraY < H - 330) {
+   text(D.stock.wl ? 'FIRST ON MY WATCHLIST' : 'MY MOST-SEARCHED STOCK', W / 2, extraY, 700, 26, 'rgba(246,241,255,0.6)', 'center');
+   text(`${D.stock.t}${D.stock.r != null ? `  ${wrPct(D.stock.r)} this year` : ''}`, W / 2, extraY + 78, 800, 64, '#ffffff', 'center');
+  } else if (extraY < H - 330) {
+   text('Learn investing free. Practice with pretend money.', W / 2, extraY + 20, 600, 34, 'rgba(246,241,255,0.8)', 'center');
+   text('Compete with friends.', W / 2, extraY + 68, 600, 34, 'rgba(246,241,255,0.8)', 'center');
+  }
  }
  // Footer
- const fy = H - 250;
- box(P, fy, W - 2 * P, 150, 75); x.fillStyle = '#ffffff'; x.fill();
- text('Get your Wrapped free', W / 2, fy + 66, 800, 40, '#140a33', 'center');
- text('stocksightai.com/wrapped', W / 2, fy + 114, 600, 32, '#6d5ce8', 'center');
- text('Practice money and real market data. Not financial advice.', W / 2, H - 52, 500, 24, 'rgba(246,241,255,0.45)', 'center');
+ const fy = H - F.foot, fh = F.footH;
+ box(P, fy, W - 2 * P, fh, fh / 2); x.fillStyle = '#ffffff'; x.fill();
+ text('Get your Wrapped free', W / 2, fy + fh * 0.44, 800, fmt === 'post' ? 36 : 40, '#140a33', 'center');
+ text('stocksightai.com/wrapped', W / 2, fy + fh * 0.76, 600, fmt === 'post' ? 30 : 32, '#6d5ce8', 'center');
+ text('Practice money and real market data. Not financial advice.', W / 2, H - (fmt === 'post' ? 30 : 52), 500, 22, 'rgba(246,241,255,0.45)', 'center');
  return c;
 }
-async function wrappedShare(btn) {
- if (!_wr?.D) return;
- if (btn) { btn.disabled = true; btn.textContent = 'Making your image…'; }
+
+// The words that go with it
+const WR_URL = 'https://stocksightai.com/wrapped';
+function wrCaption(D) {
+ const bits = [];
+ if (D.learn?.xp) bits.push(`${D.learn.xp.toLocaleString('en-US')} XP`);
+ if (D.streak >= 2) bits.push(`a ${D.streak}-day streak`);
+ if (D.learn?.lessons) bits.push(`${D.learn.lessons} lesson${D.learn.lessons === 1 ? '' : 's'}`);
+ if (D.leagues?.wins) bits.push(`${D.leagues.wins} league win${D.leagues.wins === 1 ? '' : 's'}`);
+ const list = bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}` : bits[0];
+ return `My ${D.year} on StockSight: ${WR_TYPES[D.type].name}${list ? `, with ${list}` : ''}. Get your Wrapped free:`;
+}
+
+// Images are made once per size and kept while Wrapped is open
+async function wrImage(fmt) {
+ const W = _wr;
+ if (!W) return null;
+ W.img ||= {};
+ if (!W.img[fmt]) W.img[fmt] = drawWrappedCard(W.D, fmt).then(async c => ({ canvas: c, blob: await new Promise(ok => c.toBlob(ok, 'image/png')) }));
+ return W.img[fmt];
+}
+async function wrPreview() {
+ const W = _wr, img = document.getElementById('wrPreview');
+ if (!W || !img) return;
+ const fmt = W.fmt || 'story';
+ img.closest('.wr-preview')?.classList.add('loading');
+ img.closest('.wr-preview')?.classList.toggle('post', fmt === 'post');
  try {
-  const canvas = await drawWrappedCard(_wr.D);
-  await shareImage(canvas, { file: `stocksight-wrapped-${WRAPPED.year}.png`, text: `My ${WRAPPED.year} on StockSight: ${WR_TYPES[_wr.D.type].name}. Get your Wrapped:`, url: 'https://stocksightai.com/wrapped', type: 'wrapped', id: String(WRAPPED.year) });
+  const { blob } = await wrImage(fmt);
+  if (_wr !== W || (W.fmt || 'story') !== fmt) return;
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  img.src = img.dataset.url = URL.createObjectURL(blob);
+ } catch (e) { console.warn('wrapped preview:', e); }
+ img.closest('.wr-preview')?.classList.remove('loading');
+ wrImage(fmt === 'story' ? 'post' : 'story');   // get the other size ready too
+}
+function wrSetFmt(fmt) {
+ if (!_wr) return;
+ _wr.fmt = fmt;
+ document.querySelectorAll('#wrapped .wr-fmt button').forEach(b => { const on = b.textContent.trim().toLowerCase().startsWith(fmt); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+ wrPreview();
+}
+async function wrShareTo(kind, btn) {
+ const W = _wr;
+ if (!W?.D) return;
+ const fmt = W.fmt || 'story', caption = wrCaption(W.D), file = `stocksight-wrapped-${W.D.year}-${fmt}.png`;
+ track('share', { method: kind, content_type: 'wrapped', item_id: fmt });
+ if (kind === 'x') { window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}&url=${encodeURIComponent(WR_URL)}`, '_blank', 'noopener'); return; }
+ if (kind === 'whatsapp') { window.open(`https://wa.me/?text=${encodeURIComponent(`${caption} ${WR_URL}`)}`, '_blank', 'noopener'); return; }
+ if (kind === 'copy') {
+  try { await navigator.clipboard.writeText(`${caption} ${WR_URL}`); toast('Caption copied. Paste it with your post.', 'success', 3000); }
+  catch { toast(`${caption} ${WR_URL}`, 'info', 7000); }
+  return;
+ }
+ const label = btn?.textContent;
+ if (btn) { btn.disabled = true; btn.textContent = 'One moment…'; }
+ try {
+  const { blob } = await wrImage(fmt);
+  const f = new File([blob], file, { type: 'image/png' });
+  if (kind === 'sheet' && navigator.canShare?.({ files: [f] })) {
+   try { await navigator.share({ files: [f], text: `${caption} ${WR_URL}` }); }
+   catch (e) { if (e?.name !== 'AbortError') throw e; }
+  } else {
+   const a = document.createElement('a');
+   a.href = URL.createObjectURL(blob); a.download = file; a.click();
+   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+   toast(kind === 'sheet' ? 'Image saved. Post it anywhere, with the link stocksightai.com/wrapped.' : 'Image saved.', 'success', 3500);
+  }
  } catch (e) {
-  console.warn('wrapped card:', e);
+  console.warn('wrapped share:', e);
   toast('Could not make the image. Please try again.', 'error');
  } finally {
-  if (btn) { btn.disabled = false; btn.textContent = 'Share my Wrapped'; }
+  if (btn) { btn.disabled = false; btn.textContent = label; }
  }
 }
+
+/* ── Time in the app ──
+ A minute counts when the page is visible and someone has touched, typed or scrolled in the last two minutes.
+ Minutes collect in this browser and join Learn progress (synced to the account) every ten minutes. */
+const _appTime = { last: Date.now(), pending: 0 };
+['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(ev => addEventListener(ev, () => { _appTime.last = Date.now(); }, { passive: true, capture: true }));
+function appMinutes(year) {
+ return (Number(getLearn().time?.[year]) || 0) + (new Date().getFullYear() === year ? _appTime.pending : 0);
+}
+function flushAppTime() {
+ if (!user || !_appTime.pending) return;
+ const s = getLearn(), y = String(new Date().getFullYear());
+ s.time[y] = (Number(s.time[y]) || 0) + _appTime.pending;
+ _appTime.pending = 0;
+ saveLearn(s);
+}
+setInterval(() => {
+ if (!user || document.visibilityState !== 'visible' || Date.now() - _appTime.last > 120000) return;
+ _appTime.pending++;
+ if (_appTime.pending >= 10) flushAppTime();
+}, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAppTime(); });
 
 // The home banner while Wrapped season is on
 function wrappedBannerHTML() {
