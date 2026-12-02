@@ -90,7 +90,7 @@
   "redirects": [
     {
       "source": "/nvidia",
-      "destination": "/stock/NVDA#shakeup",
+      "destination": "/stock/NVDA",
       "permanent": false
     }
   ]

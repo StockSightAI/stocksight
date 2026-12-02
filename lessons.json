@@ -408,7 +408,7 @@
     { "q": "Nvidia is about 8% of an S&P 500 fund. If Nvidia falls 33%, roughly how much does that alone take off the fund?", "a": ["About 2.6%", "About 33%", "Nothing at all"], "why": "8% times 33% is about 2.6%. The other 92% of the fund doesn't depend on Nvidia's CEO." },
     { "q": "What's one way a company lowers key-person risk?", "a": ["A succession plan with a ready No. 2", "Paying a bigger dividend", "Splitting its stock"], "why": "A ready replacement and a strong team mean one exit doesn't leave the company without a leader." }
    ],
-   "cta": { "label": "See what happened at Nvidia", "go": "NVDA" }
+   "cta": { "label": "Look up Nvidia", "go": "NVDA" }
   },
   {
    "id": "asset-allocation", "title": "Asset allocation: your mix", "mins": 3, "icon": "pie",
