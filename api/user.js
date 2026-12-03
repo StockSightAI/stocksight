@@ -3,8 +3,11 @@
 //   POST { patch: {...} }                 -> saves whitelisted columns (watchlist, portfolio, settings, ...)
 //   POST { leaderboard: {...} | null }    -> joins / updates / leaves the paper trading leaderboard
 //   POST { avatar: "data:image/jpeg;base64,..." | null }  -> sets or removes the profile photo
+//   POST { push: subscription }           -> this device gets push notifications (see _push.js)
+//   POST { push: null, endpoint }         -> it stops getting them
 import { configured, fail, readBody, sessionRow, safeRow, patchUser, db, limited, WRITABLE_COLUMNS, avatarPath, storagePublicUrl, storageUpload, storageDelete } from './_auth.js';
 import { noteXp } from './_leagues.js';
+import { saveSub, dropSub } from './_push.js';
 
 const MAX_PATCH_BYTES = 900_000;
 
@@ -52,6 +55,12 @@ export default async function handler(req, res) {
       const url = `${storagePublicUrl(path)}?v=${Date.now().toString(36)}`;
       await patchUser(row.email, { avatar: url });
       return res.status(200).json({ ok: true, avatar: url });
+    }
+    if ('push' in b) {
+      if (limited('push:' + row.email, 30, 3600e3)) return fail(res, 429, 'Too many changes. Try again later.');
+      if (b.push === null) { await dropSub(row.email, b.endpoint); return res.status(200).json({ ok: true }); }
+      if (!(await saveSub(row.email, b.push))) return fail(res, 400, 'That device can\x27t get notifications.');
+      return res.status(200).json({ ok: true });
     }
     if ('leaderboard' in b) {
       const eq = `email=eq.${encodeURIComponent(row.email)}`;

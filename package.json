@@ -1,6 +1,7 @@
 {
   "dependencies": {
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "web-push": "^3.6.7"
   },
   "scripts": {
     "test": "node tests/run.mjs",

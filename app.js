@@ -881,6 +881,7 @@ function show(name) {
 function bootApp() {
  setTimeout(() => { if (user) refreshLivePrices(); }, 600);
  setTimeout(() => settleLastCall().catch(() => {}), 5000);
+ setTimeout(() => pushResync(), 4000);
  // Carry lesson XP earned as a guest over to the account
  try {
   const g = localStorage.getItem('ss_learn_guest');
@@ -924,18 +925,11 @@ function bootApp() {
 
  const isNewUser = !localStorage.getItem('ss_onboarding_'+(user?.email||''));
  const tutDone = !!localStorage.getItem('ss_tutorial_done_'+(user?.email||''));
- const brokerSet = !!localStorage.getItem('ss_broker_'+(user?.email||''));
 
- if (isNewUser) {
- // Brand new user: 1) questionnaire → 2) tutorial → 3) broker
- setTimeout(startOnboarding, 500);
- } else if (!tutDone) {
- // Returning user who hasn't finished tutorial: 2) tutorial → 3) broker
- setTimeout(startTutorial, 500);
- } else if (!brokerSet) {
- // Has done everything except set broker — respect "don't ask me again"
- if (!localStorage.getItem('ss_broker_dismiss_'+(user?.email||''))) setTimeout(openBrokerModal, 600);
- }
+ // One thing at a time for new people: the short questionnaire, then an offer of the tour they can take or leave.
+ // The broker picker never opens by itself; it appears when someone taps Invest now (or from Settings).
+ if (isNewUser) setTimeout(startOnboarding, 500);
+ else if (!tutDone) setTimeout(showTourInvite, 2500);
 }
 
 // Google Analytics events for the moments that matter (gtag is defined in index.html)
@@ -1092,6 +1086,7 @@ function showSignupNudge(message, isFeatureGate) {
  document.body.appendChild(nudge);
 }
 async function logout() {
+ await pushForgetDevice().catch(() => {});
  await delSess();
  setTok('');
  user = null;
@@ -1345,6 +1340,7 @@ function saveAlert(ticker) {
  track('create_alert', { ticker });
  toast(direction ? `Alert set: we'll tell you when ${ticker} goes ${direction} $${price.toLocaleString()}` : `Alert set for ${ticker} at $${price.toLocaleString()}`, 'star', 3500);
  renderAlertBadge(ticker);
+ setTimeout(() => maybeAskPush('alert'), 1800);
 }
 function renderAlertBadge(ticker) {
  const el = document.getElementById('alertSection_' + ticker);
@@ -3611,6 +3607,7 @@ function lessonNextQ() {
    else if (gap !== 0) s.dstreak = 1;
    s.dbest = Math.max(s.dbest || 0, s.dstreak);
    s.dlast = today;
+   _askPushAfterLesson = true;   // a streak worth protecting: offer reminders once the lesson closes
   }
  } else {
   earned = R.score * 3;
@@ -3628,9 +3625,11 @@ function lessonNextQ() {
  refreshLearnRow();
 }
 
+let _askPushAfterLesson = false;
 function closeLesson() {
  document.getElementById('lessonOverlay')?.remove();
  _lesson = null;
+ if (_askPushAfterLesson) { _askPushAfterLesson = false; setTimeout(() => maybeAskPush('streak'), 700); }
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLesson(); });
 
@@ -7434,6 +7433,7 @@ function showP(name) {
  renderNotifAlerts();
  syncAlertMailUI();
  syncLeagueMailUI();
+ syncPushUI();
  }
 }
 
@@ -8244,10 +8244,26 @@ function skipTutorial() {
  usersTable().update({ tutorial_done: true }).eq('email', user.email)
  .then(({error}) => { if(error) console.warn('tutorial sync failed'); });
  }
- // Step 3: broker (only if not already set and not dismissed)
- if (!localStorage.getItem('ss_broker_'+(user?.email||'')) && !localStorage.getItem('ss_broker_dismiss_'+(user?.email||''))) {
- setTimeout(openBrokerModal, 400);
- }
+}
+
+// A small card offering the tour, instead of starting it on someone. "Later" hides it for three days.
+function showTourInvite() {
+ const key = 'ss_tour_later_' + (user?.email || '');
+ if (!user || localStorage.getItem('ss_tutorial_done_' + user.email) || document.getElementById('tourInvite') || tutorialActive()) return;
+ try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 3 * 864e5) return; } catch {}
+ const el = document.createElement('div');
+ el.id = 'tourInvite'; el.className = 'tour-invite'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'App tour');
+ el.innerHTML = `<button type="button" class="tour-invite-x" aria-label="Close" onclick="dismissTourInvite()">✕</button>
+  <b>New here? Take the 2-minute tour</b>
+  <span>Try the real thing step by step and earn up to 150 XP.</span>
+  <div class="tour-invite-acts"><button type="button" class="dash-btn dash-btn-main" onclick="document.getElementById('tourInvite')?.remove();startTutorial()">Start the tour</button><button type="button" class="dash-btn" onclick="dismissTourInvite()">Later</button></div>`;
+ document.body.appendChild(el);
+ requestAnimationFrame(() => el.classList.add('show'));
+}
+function dismissTourInvite() {
+ try { localStorage.setItem('ss_tour_later_' + (user?.email || ''), String(Date.now())); } catch {}
+ const el = document.getElementById('tourInvite');
+ if (el) { el.classList.remove('show'); setTimeout(() => el.remove(), 220); }
 }
 
 function checkShowTutorial() {
@@ -8352,9 +8368,9 @@ function finishOnboarding() {
  }
  } catch {}
  document.getElementById('onboardingOverlay').style.display = 'none';
- // Step 2: tutorial
- closeBrokerModal(); // ensure broker modal isn't open
- setTimeout(startTutorial, 400);
+ // Then offer the tour instead of starting it
+ closeBrokerModal();
+ setTimeout(showTourInvite, 900);
 }
 
 function checkShowOnboarding() {
@@ -15655,4 +15671,115 @@ function wrappedBannerHTML() {
   <span class="wr-banner-main"><b>${user ? `Your ${WRAPPED.year} Wrapped is here` : `StockSight Wrapped ${WRAPPED.year} is here`}</b><span>${user ? 'Your year in investing, in one minute. Then share it.' : 'The market\'s year in one minute.'}</span></span>
   <span class="wr-banner-go">${user ? 'See yours' : 'Watch'}</span>
  </button>`;
+}
+
+/* ════════════════════════════════
+ PUSH NOTIFICATIONS on this device: price alerts, streak reminders and league results (sent by api/_push.js)
+ Asked for only after a reason to want them (finishing a daily challenge, setting an alert) or from Settings.
+ iPhones get them only from StockSight added to the Home Screen (Safari's rule).
+════════════════════════════════ */
+const PUSH_KEY = 'BDzWxif2Rh0PQEhihABP1U9RTTcu-FiMhw791f4zIFIfhMB55KpdnSY6jcdI4gjBbww9zEtbIolFMf9KIbuVktA';   // the public half of the VAPID pair; the private half lives in Vercel
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function pushKeyBytes() {
+ const s = PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/'), raw = atob(s + '='.repeat((4 - s.length % 4) % 4));
+ return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function pushSub() {
+ if (!pushSupported()) return null;
+ try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch { return null; }
+}
+async function pushState() {
+ if (!pushSupported()) return 'unsupported';
+ if (Notification.permission === 'denied') return 'blocked';
+ return Notification.permission === 'granted' && await pushSub() ? 'on' : 'off';
+}
+
+async function enablePush(quiet) {
+ if (!user) { requireAuth('Notifications'); return false; }
+ if (!pushSupported()) {
+  toast(isIOS() ? 'On iPhone, add StockSight to your Home Screen first (Share, then Add to Home Screen), then turn notifications on there.' : "This browser can't show notifications.", 'info', 6000);
+  return false;
+ }
+ let perm = Notification.permission;
+ if (perm === 'default') perm = await Notification.requestPermission();
+ track('push_permission', { result: perm });
+ if (perm !== 'granted') {
+  if (!quiet) toast(perm === 'denied' ? 'Notifications are blocked for StockSight. You can allow them in your browser or phone settings.' : 'No problem. You can turn notifications on anytime in Settings.', 'info', 5000);
+  syncPushUI();
+  return false;
+ }
+ try {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes() });
+  const { error } = await accountApi('POST', { push: sub.toJSON() });
+  if (error) throw new Error(error.message);
+  toast("Notifications are on. We'll only send the important stuff.", 'success', 3500);
+  return true;
+ } catch (e) {
+  console.warn('push:', e);
+  toast("Couldn't turn notifications on. Please try again.", 'error');
+  return false;
+ } finally { syncPushUI(); }
+}
+async function disablePush() {
+ const sub = await pushSub();
+ if (sub) {
+  if (user) await accountApi('POST', { push: null, endpoint: sub.endpoint }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+ }
+ toast('Notifications turned off on this device.', 'info', 3000);
+ syncPushUI();
+}
+async function togglePush() {
+ const s = await pushState();
+ if (s === 'on') return disablePush();
+ if (s === 'blocked') { toast('Notifications are blocked for StockSight. Allow them in your browser or phone settings, then try again.', 'info', 6000); return; }
+ return enablePush();
+}
+// On sign-in, make sure this device's subscription points at this account; on sign-out, stop sending here
+async function pushResync() {
+ if (!user || !pushSupported() || Notification.permission !== 'granted') return;
+ const sub = await pushSub();
+ if (sub) accountApi('POST', { push: sub.toJSON() }).catch(() => {});
+}
+async function pushForgetDevice() {
+ const sub = await pushSub();
+ if (sub && user) await accountApi('POST', { push: null, endpoint: sub.endpoint }).catch(() => {});
+}
+
+async function syncPushUI() {
+ const tog = document.getElementById('push-tog'), lbl = document.getElementById('push-lbl'), desc = document.getElementById('push-desc');
+ if (!tog) return;
+ const s = await pushState();
+ tog.classList.toggle('on', s === 'on');
+ tog.setAttribute('aria-checked', s === 'on');
+ tog.classList.toggle('is-off-limits', s === 'unsupported' || s === 'blocked');
+ if (lbl) lbl.textContent = s === 'on' ? 'On' : 'Off';
+ if (desc) desc.textContent = s === 'unsupported'
+  ? (isIOS() ? 'On iPhone, add StockSight to your Home Screen (Share, then Add to Home Screen) and turn this on there.' : "This browser can't show notifications.")
+  : s === 'blocked' ? 'Blocked in your browser or phone settings. Allow notifications for StockSight there to turn this on.'
+  : 'Price alerts the moment they hit, a heads-up before your streak ends, and your league results. Just this device.';
+}
+
+// The gentle ask: once there's a reason, at most once a week, never if they've already answered
+function maybeAskPush(kind) {
+ if (!user || !pushSupported() || Notification.permission !== 'default' || document.getElementById('pushAsk') || document.getElementById('tourInvite')) return;
+ const key = 'ss_push_ask_' + user.email;
+ try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 7 * 864e5) return; localStorage.setItem(key, String(Date.now())); } catch {}
+ const [title, text] = kind === 'streak'
+  ? ["Don't lose your streak 🔥", "Get a heads-up on weekday afternoons when today's challenge is still waiting."]
+  : ['Get alerts the moment they hit', 'A notification on this device when a price alert is hit, plus streak reminders and league results.'];
+ const el = document.createElement('div');
+ el.id = 'pushAsk'; el.className = 'tour-invite push-ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Notifications');
+ el.innerHTML = `<button type="button" class="tour-invite-x" aria-label="Close" onclick="closePushAsk()">✕</button>
+  <b>${title}</b><span>${text}</span>
+  <div class="tour-invite-acts"><button type="button" class="dash-btn dash-btn-main" onclick="closePushAsk();enablePush()">Turn on</button><button type="button" class="dash-btn" onclick="closePushAsk()">Not now</button></div>`;
+ document.body.appendChild(el);
+ requestAnimationFrame(() => el.classList.add('show'));
+ track('push_ask', { kind });
+}
+function closePushAsk() {
+ const el = document.getElementById('pushAsk');
+ if (el) { el.classList.remove('show'); setTimeout(() => el.remove(), 220); }
 }

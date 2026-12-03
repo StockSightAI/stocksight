@@ -2,11 +2,14 @@
 //  1. Price-alert emails: every alert whose target the latest price crossed gets one email, then is marked
 //     fired so it never repeats (cron can run twice). Alerts saved without a direction get one from today's
 //     price, so they wait for a real cross instead of firing at once.
-//  2. Error summary: browsers report crashes to /api/community; the owner (DIGEST_REPORT_TO) gets a short
+//     Anyone with push notifications on also gets one on their device (whatever their email setting).
+//  2. Streak reminders: a push to people whose daily-challenge streak ends tonight.
+//  3. Error summary: browsers report crashes to /api/community; the owner (DIGEST_REPORT_TO) gets a short
 //     list of the past day's new ones, and reports older than 14 days are deleted.
 import { db, patchUser, unsubscribeUrl } from './_auth.js';
 import { UA } from './_yahoo.js';
 import { ySym } from './_symbols.js';
+import { pushTo } from './_push.js';
 
 const SITE = process.env.DIGEST_BASE_URL || 'https://stocksightai.com';
 const FROM = 'StockSight <alerts@stocksightai.com>';
@@ -76,7 +79,7 @@ export async function runAlerts({ resendKey, now = Date.now(), send = true }) {
   const tickers = [...new Set(lists.flatMap(x => x.alerts.filter(a => !a.fired).map(a => a.ticker.toUpperCase())))];
   const prices = tickers.length ? await latestPrices(tickers) : {};
 
-  const emails = [], updates = [];
+  const emails = [], updates = [], pushHits = {};
   let fired = 0, directed = 0;
   for (const { u, alerts } of lists) {
     let changed = false;
@@ -89,6 +92,7 @@ export async function runAlerts({ resendKey, now = Date.now(), send = true }) {
       }
       if ((a.direction === 'above' && price >= a.targetPrice) || (a.direction === 'below' && price <= a.targetPrice)) {
         a.fired = true; a.firedAt = now; changed = true; fired++;
+        (pushHits[u.email] ||= []).push({ ticker: a.ticker.toUpperCase(), targetPrice: a.targetPrice, direction: a.direction, price });
         if (u.alert_emails !== false) { a.emailedAt = now; hits.push({ ...a, ticker: a.ticker.toUpperCase(), price }); }
       }
     }
@@ -116,7 +120,40 @@ export async function runAlerts({ resendKey, now = Date.now(), send = true }) {
       } catch (e) { errors.push(e.message); }
     }
   }
-  return { users: lists.length, tickers: tickers.length, priced: Object.keys(prices).length, fired, directed, emailed: sent, errors };
+  let pushed = null;
+  if (send && Object.keys(pushHits).length) {
+    const messages = Object.fromEntries(Object.entries(pushHits).map(([email, hits]) => [email, hits.length === 1
+      ? { title: `${hits[0].ticker} hit your ${money(hits[0].targetPrice)} alert`, body: `Closed at ${money(hits[0].price)}, ${hits[0].direction} your target.`, url: `/stock/${encodeURIComponent(hits[0].ticker)}`, tag: `alert-${hits[0].ticker}` }
+      : { title: `${hits.length} of your price alerts were hit`, body: hits.slice(0, 4).map(h => `${h.ticker} ${money(h.price)}`).join(' · '), url: `/stock/${encodeURIComponent(hits[0].ticker)}`, tag: 'alerts' }]));
+    pushed = await pushTo(messages).catch(e => ({ error: e.message }));
+  }
+  return { users: lists.length, tickers: tickers.length, priced: Object.keys(prices).length, fired, directed, emailed: sent, pushed, errors };
+}
+
+// The date in New York (the market's clock), as YYYY-MM-DD
+const nyDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+
+// A push to everyone with notifications on whose streak (2+ days) is still waiting for today's challenge.
+// Runs with the weekday job, late afternoon in New York, so there are hours left to keep it going.
+export async function runStreakPush({ now = Date.now(), send = true } = {}) {
+  let subs;
+  try { subs = await db('push_subs?select=email&limit=10000'); } catch { return { note: 'push_subs table not set up yet' }; }
+  const emails = [...new Set((Array.isArray(subs) ? subs : []).map(s => s.email).filter(Boolean))];
+  if (!emails.length) return { candidates: 0 };
+  const today = nyDay(now), yesterday = nyDay(now - 864e5);
+  const messages = {};
+  for (let i = 0; i < emails.length; i += 100) {
+    const chunk = emails.slice(i, i + 100);
+    const rows = await db(`users?email=${encodeURIComponent(`in.(${chunk.map(e => `"${e.replace(/["\\]/g, '')}"`).join(',')})`)}&select=email,learn&limit=${chunk.length}`).catch(() => []);
+    for (const u of Array.isArray(rows) ? rows : []) {
+      const n = Number(u.learn?.dstreak) || 0, last = String(u.learn?.dlast || '');
+      if (n >= 2 && last === yesterday && last !== today) {
+        messages[u.email] = { title: `🔥 Your ${n}-day streak ends tonight`, body: "Today's challenge takes about 2 minutes. Keep it going!", url: '/learn', tag: 'streak' };
+      }
+    }
+  }
+  const pushed = send ? await pushTo(messages) : null;
+  return { candidates: emails.length, reminded: Object.keys(messages).length, pushed };
 }
 
 export async function runErrorSummary({ resendKey, now = Date.now() }) {

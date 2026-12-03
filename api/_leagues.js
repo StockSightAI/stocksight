@@ -7,6 +7,7 @@
 // a user's XP changes in a new week, so weekly XP = XP now (or at next week's start) minus that.
 import crypto from 'node:crypto';
 import { db, unsubscribeUrl, SUPABASE_URL, signLink, readLink, avatarPath, storageDelete, patchUser } from './_auth.js';
+import { pushTo } from './_push.js';
 
 export const MAX_MEMBERS = 50, MAX_LEAGUES = 10;
 export const WEEKLY_CAP = 3000;   // more than this in one week can't come from playing, so it doesn't count
@@ -368,5 +369,16 @@ export async function runLeagueWeek({ resendKey, now = Date.now(), send = true }
       } catch (e) { errors.push(e.message); }
     }
   }
-  return { week, leagues: leagues.length, finalized, emailed: sent, errors };
+  // A push too, for anyone with notifications on (separate from the email setting)
+  let pushed = null;
+  if (send && emails.length) {
+    const messages = Object.fromEntries(Object.entries(perUser).map(([email, items]) => {
+      const won = items.find(x => x.rank === 1), best = won || items.slice().sort((a, b) => a.rank - b.rank)[0];
+      return [email, won
+        ? { title: `🏆 You won ${won.name}!`, body: `${won.weekXp} XP last week. A new week just started: defend your title.`, url: '/leagues', tag: 'leagues' }
+        : { title: 'League week is over', body: `You finished #${best.rank} of ${best.of} in ${best.name}. New week, fresh start.`, url: '/leagues', tag: 'leagues' }];
+    }));
+    pushed = await pushTo(messages).catch(e => ({ error: e.message }));
+  }
+  return { week, leagues: leagues.length, finalized, emailed: sent, pushed, errors };
 }

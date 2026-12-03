@@ -8,7 +8,7 @@
  * GET /api/send-digest                          send to everyone with digest = true (the cron)
  * GET /api/send-digest?to=you@x.com             send only to that account (a test)
  * GET /api/send-digest?preview=1[&to=you@x.com] show the email in the browser, send nothing
- * GET /api/send-digest?job=alerts               the daily job: price-alert emails + the site error summary
+ * GET /api/send-digest?job=alerts               the daily job: price alerts (email and push), streak reminder pushes, the site error summary
  * GET /api/send-digest?job=leagues              last week's league results only (the Monday run does this first)
  * Outside the cron, add &secret=<CRON_SECRET>.
  *
@@ -19,7 +19,7 @@
  */
 import { db, unsubscribeUrl } from './_auth.js';
 import { gatherMarket, buildEmail, healthOf } from './_digest.js';
-import { runAlerts, runErrorSummary } from './_daily.js';
+import { runAlerts, runErrorSummary, runStreakPush } from './_daily.js';
 import { runLeagueWeek } from './_leagues.js';
 
 // The daily schedule in vercel.json (weekdays, after the US close). Vercel sends the triggering schedule
@@ -84,9 +84,10 @@ export default async function handler(req, res) {
   if (req.query?.job === 'alerts' || req.headers?.['x-vercel-cron-schedule'] === DAILY_SCHEDULE) {
     try {
       const alerts = await runAlerts({ resendKey });
+      const streaks = await runStreakPush().catch(e => ({ error: e.message }));
       const errors = await runErrorSummary({ resendKey });
-      console.log('daily job:', JSON.stringify({ alerts, errors }));
-      return res.status(200).json({ ok: true, alerts, errors });
+      console.log('daily job:', JSON.stringify({ alerts, streaks, errors }));
+      return res.status(200).json({ ok: true, alerts, streaks, errors });
     } catch (e) {
       console.error('daily job failed:', e);
       return res.status(500).json({ error: 'Daily job failed' });

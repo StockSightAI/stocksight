@@ -26,12 +26,14 @@ process.env.DIGEST_BASE_URL = `http://localhost:${PORT}`;
 delete process.env.CRON_SECRET;
 process.env.DIGEST_REPORT_TO = 'owner@test.dev';
 process.env.DIGEST_MAILING_ADDRESS = 'PO Box 1, Testville, ST 00000';
+process.env.PUSH_FAKE = '1';   // push notifications are recorded in pushes, never sent
 let yahooDown = false;
 const GOOGLE_CLIENT_ID = '215107020140-9n8h7eaor1fl1rlvtnjf1vg5l6upu4ei.apps.googleusercontent.com';
 
 // Reset codes printed by the handler are kept here so tests can read them
 export const codes = {};
 export const mail = [];
+export const pushes = [];
 const _log = console.log;
 console.log = (...a) => {
   const m = String(a[0]).match(/^\[dev\] reset code for (\S+): (\d{6})/);
@@ -79,6 +81,13 @@ globalThis.fetch = async (url, opts) => {
     return Response.json({ id: 'fake-single' });
   }
   if (u.startsWith('https://api.resend.com')) throw new Error('Unexpected Resend call');
+  // Push services answered locally: an endpoint with "gone" in it acts like a device that unsubscribed
+  if (u === 'https://push.fake/send') {
+    const m = JSON.parse(opts.body);
+    if (m.endpoint.includes('gone')) return new Response('', { status: 410 });
+    pushes.push(m);
+    return new Response('', { status: 201 });
+  }
   if (u.includes('supabase.co')) throw new Error('Production Supabase must not be called in tests: ' + u);
   return realFetch(url, opts);
 };
@@ -119,8 +128,9 @@ const DEFAULTS = {
 const UNIQUE = {
   users: ['email'], pt_leaderboard: ['email'], searches: ['ticker', 'date', 'ip_hash'], votes: ['ticker', 'voter_hash'],
   leagues: ['code'], league_members: ['league_id', 'email'], xp_weeks: ['email', 'week'], league_results: ['league_id', 'week'],
+  push_subs: ['endpoint'],
 };
-const SERVICE_ONLY = new Set(['users', 'searches', 'votes', 'vote_counts', 'client_errors', 'leagues', 'league_members', 'xp_weeks', 'league_results']);
+const SERVICE_ONLY = new Set(['users', 'searches', 'votes', 'vote_counts', 'client_errors', 'leagues', 'league_members', 'xp_weeks', 'league_results', 'push_subs']);
 // Foreign keys with ON DELETE CASCADE in the real schema
 const CASCADE = { leagues: [['league_members', 'league_id'], ['league_results', 'league_id']] };
 // Supabase Storage stand-in: { 'avatars/x.jpg': { type, buf } }
@@ -230,7 +240,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/__yahoo') { yahooDown = url.searchParams.get('down') === '1'; return res.end('yahoo down: ' + yahooDown); }
   // Test-only: add rows directly (for example a past week's XP), as POST { table, rows }
   if (url.pathname === '/__seed' && req.method === 'POST') { (tables[body.table] ||= []).push(...body.rows); res.statusCode = 204; return res.end(); }
-  if (url.pathname === '/__db') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ tables, codes, mail, storage: Object.fromEntries(Object.entries(storage).map(([k, o]) => [k, { type: o.type, bytes: o.buf.length }])) })); }
+  if (url.pathname === '/__db') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ tables, codes, mail, pushes, storage: Object.fromEntries(Object.entries(storage).map(([k, o]) => [k, { type: o.type, bytes: o.buf.length }])) })); }
   if (url.pathname.startsWith('/fakesb/rest/v1/')) return fakeRest(req, res, url, body);
   // vercel.json redirects
   const vRedirect = (vercelConfig.redirects || []).find(r => r.source === url.pathname);
